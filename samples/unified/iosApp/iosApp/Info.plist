@@ -18,6 +18,10 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>soundscape demos audio recording. Granting microphone access lets the Recorder and Transcribe tabs capture from the mic.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>soundscape demos on-device speech-to-text. Speech recognition runs against the recording captured by the Recorder tab.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>LSRequiresIPhoneOS</key>
