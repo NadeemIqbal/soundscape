@@ -52,6 +52,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":core"))
+            implementation(project(":effects"))
             implementation(libs.kotlinx.coroutines.core)
         }
         commonTest.dependencies {

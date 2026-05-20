@@ -13,6 +13,8 @@ import io.github.nadeemiqbal.soundscape.core.AndroidContextHolder
 import io.github.nadeemiqbal.soundscape.core.AudioSource
 import io.github.nadeemiqbal.soundscape.core.PlaybackState
 import io.github.nadeemiqbal.soundscape.core.SoundscapeException
+import io.github.nadeemiqbal.soundscape.effects.AndroidEffectsBridge
+import io.github.nadeemiqbal.soundscape.effects.EffectsChain
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -70,6 +72,17 @@ internal class AndroidPlayer(
 
             override fun onPlayerError(error: PlaybackException) {
                 _state.value = PlaybackState.Error(SoundscapeException.PlatformError(error.message ?: "Playback failed", error))
+            }
+
+            @OptIn(UnstableApi::class)
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                // Re-attach effects when ExoPlayer issues a new audio session id, otherwise
+                // a chain set before the first play() would silently fall on the floor.
+                val chain = pendingChain ?: return
+                effectsBridge?.release()
+                if (audioSessionId != androidx.media3.common.C.AUDIO_SESSION_ID_UNSET) {
+                    effectsBridge = AndroidEffectsBridge(audioSessionId).also { it.apply(chain) }
+                }
             }
         })
     }
@@ -138,14 +151,30 @@ internal class AndroidPlayer(
         // ExoPlayer does not expose crossfade natively; honored via gapless concatenation only.
     }
 
+    private var effectsBridge: AndroidEffectsBridge? = null
+    private var pendingChain: EffectsChain? = null
+
+    @OptIn(UnstableApi::class)
     override fun setEffectsChainHandle(handle: Any?) {
-        // ExoPlayer effects attach via the audio session id; :effects module reads `getAudioSessionId()`.
+        effectsBridge?.release()
+        effectsBridge = null
+        val chain = handle as? EffectsChain
+        pendingChain = chain
+        if (chain == null) return
+        val sessionId = exo.audioSessionId
+        if (sessionId == androidx.media3.common.C.AUDIO_SESSION_ID_UNSET) {
+            // Will be applied by onAudioSessionIdChanged once ExoPlayer initializes.
+            return
+        }
+        effectsBridge = AndroidEffectsBridge(sessionId).also { it.apply(chain) }
     }
 
     @UnstableApi
     public fun getAudioSessionId(): Int = exo.audioSessionId
 
     override fun close() {
+        effectsBridge?.release()
+        effectsBridge = null
         exo.release()
         scope.cancel()
     }
