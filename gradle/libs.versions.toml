@@ -1,0 +1,57 @@
+[versions]
+kotlin = "2.3.21"
+composeMultiplatform = "1.10.3"
+agp = "9.2.0"
+vanniktechPublish = "0.36.0"
+coroutines = "1.10.2"
+androidxActivityCompose = "1.10.1"
+
+# Audio backends
+media3 = "1.5.1"
+jlayer = "1.0.1"
+mp3spi = "1.9.5.4"
+tritonusShare = "0.3.7.4"
+jflac = "1.5.2"
+concentus = "1.0.2"
+jna = "5.15.0"
+dbusJava = "5.1.0"
+
+minSdk = "24"
+compileSdk = "36"
+targetSdk = "36"
+
+[libraries]
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivityCompose" }
+
+# Android player
+androidx-media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
+androidx-media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls", version.ref = "media3" }
+androidx-media3-exoplayer-dash = { module = "androidx.media3:media3-exoplayer-dash", version.ref = "media3" }
+androidx-media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
+androidx-media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
+
+# Desktop decoders
+jlayer = { module = "javazoom:jlayer", version.ref = "jlayer" }
+# mp3spi + tritonus-share register JLayer as a JavaSound SPI provider so
+# AudioSystem.getAudioInputStream() can decode MP3 streams.
+mp3spi = { module = "com.googlecode.soundlibs:mp3spi", version.ref = "mp3spi" }
+tritonus-share = { module = "com.googlecode.soundlibs:tritonus-share", version.ref = "tritonusShare" }
+jflac = { module = "org.jflac:jflac-codec", version.ref = "jflac" }
+concentus = { module = "org.concentus:Concentus", version.ref = "concentus" }
+
+# Desktop OS bridges
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
+dbus-java = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "dbusJava" }
+dbus-java-transport = { module = "com.github.hypfvieh:dbus-java-transport-native-unixsocket", version.ref = "dbusJava" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+vanniktech-maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "vanniktechPublish" }
