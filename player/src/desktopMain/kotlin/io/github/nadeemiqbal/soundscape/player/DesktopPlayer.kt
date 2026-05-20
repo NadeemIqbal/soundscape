@@ -3,6 +3,8 @@ package io.github.nadeemiqbal.soundscape.player
 import io.github.nadeemiqbal.soundscape.core.AudioSource
 import io.github.nadeemiqbal.soundscape.core.PlaybackState
 import io.github.nadeemiqbal.soundscape.core.SoundscapeException
+import io.github.nadeemiqbal.soundscape.effects.EffectsChain
+import io.github.nadeemiqbal.soundscape.effects.PureKotlinEffectsProcessor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -136,8 +138,12 @@ internal class DesktopPlayer(private val config: PlayerConfig) : SoundscapePlaye
         // Implemented in a future revision via overlapping SourceDataLines.
     }
 
+    @Volatile private var pendingChain: EffectsChain? = null
+    @Volatile private var processorRevision: Long = 0L
+
     override fun setEffectsChainHandle(handle: Any?) {
-        // Effects insertion handled in :effects by intercepting the FloatArray pipeline.
+        pendingChain = handle as? EffectsChain
+        processorRevision++ // signals the playback loop to rebuild the processor
     }
 
     override fun close() {
@@ -180,6 +186,9 @@ internal class DesktopPlayer(private val config: PlayerConfig) : SoundscapePlaye
                 val bytesPerMs = (fmt.frameSize * fmt.frameRate / 1000).toLong().coerceAtLeast(1)
                 if (skipMs > 0) skipBytes(decoded, skipMs * bytesPerMs)
                 _positionMs.value = skipMs
+                val sampleRate = fmt.sampleRate
+                var processor: PureKotlinEffectsProcessor? = null
+                var processorChainRev: Long = -1L
                 while (sessionId == generation.get()) {
                     if (paused) {
                         delay(20)
@@ -187,6 +196,23 @@ internal class DesktopPlayer(private val config: PlayerConfig) : SoundscapePlaye
                     }
                     val read = decoded.read(buffer, 0, bufferSize)
                     if (read <= 0) break
+
+                    // Rebuild the DSP processor when setEffectsChainHandle bumps the revision.
+                    if (processorChainRev != processorRevision) {
+                        processor = pendingChain?.let { PureKotlinEffectsProcessor(sampleRate, it) }
+                        processorChainRev = processorRevision
+                    }
+
+                    val current = processor
+                    if (current != null) {
+                        // PCM_SIGNED 16-bit little-endian per targetFormat(). Convert to Float in
+                        // -1..1, process through the soundscape DSP chain, convert back. The
+                        // effects module clamps output to -1..1 so we don't need extra clipping.
+                        val samples = pcm16LeToFloats(buffer, read)
+                        val processed = current.process(samples)
+                        floatsToPcm16Le(processed, buffer, read)
+                    }
+
                     line.write(buffer, 0, read)
                     _positionMs.value += (read / bytesPerMs)
                 }
@@ -245,6 +271,36 @@ internal class DesktopPlayer(private val config: PlayerConfig) : SoundscapePlaye
         src.sampleRate.takeIf { it > 0 } ?: 44_100f,
         false,
     )
+
+    private fun pcm16LeToFloats(buffer: ByteArray, length: Int): FloatArray {
+        val sampleCount = length / 2
+        val out = FloatArray(sampleCount)
+        var i = 0
+        var s = 0
+        while (s < sampleCount) {
+            val lo = buffer[i].toInt() and 0xFF
+            val hi = buffer[i + 1].toInt() // signed
+            val sample = (hi shl 8) or lo
+            out[s] = sample.toShort().toFloat() / 32768f
+            i += 2
+            s += 1
+        }
+        return out
+    }
+
+    private fun floatsToPcm16Le(samples: FloatArray, buffer: ByteArray, length: Int) {
+        val sampleCount = length / 2
+        var i = 0
+        var s = 0
+        while (s < sampleCount) {
+            val clamped = samples[s].coerceIn(-1f, 1f)
+            val intSample = (clamped * 32767f).toInt()
+            buffer[i] = (intSample and 0xFF).toByte()
+            buffer[i + 1] = ((intSample shr 8) and 0xFF).toByte()
+            i += 2
+            s += 1
+        }
+    }
 
     private fun skipBytes(stream: AudioInputStream, bytes: Long) {
         var remaining = bytes
