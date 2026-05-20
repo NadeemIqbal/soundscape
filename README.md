@@ -7,14 +7,18 @@ A state-of-the-art audio library for Kotlin Multiplatform / Compose Multiplatfor
 
 ## Why soundscape
 
-The KMP/CMP audio space is a patchwork of half-finished solo libraries. Some do playback, some do recording, none cover the full stack with parity across targets. `soundscape` is the one library that ships:
+The KMP/CMP audio space is a patchwork of half-finished solo libraries. Some do playback, some do recording, none cover the full stack with parity across targets. `soundscape` is the one library that ships a single coherent surface across every CMP target.
 
-- **Playback**: gapless, crossfade, queue, speed, seek. ExoPlayer on Android, AVQueuePlayer/AVAudioEngine on Apple, JavaSound on Desktop, Web Audio on WASM.
-- **Recording**: PCM/WAV across all targets, AAC/Opus where natively supported, live RMS level metering.
-- **Effects**: equalizer, reverb (5 presets), soft-knee compressor, gain, fade. Pure-Kotlin DSP in `commonMain`, native offload on Android (`audiofx`), Apple (`AVAudioUnit*`), and WASM (Web Audio nodes).
-- **Streaming**: HLS playlist parser in `commonMain`, ExoPlayer HLS/DASH on Android, HLS native on Apple, hls.js bindings on WASM.
-- **Background**: Android `MediaSession` + lockscreen, iOS/macOS `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`, Linux MPRIS, Windows SMTC, and `navigator.mediaSession` on WASM.
-- **Transcription**: pluggable `Transcriber` SPI. Native `SFSpeechRecognizer` / `SpeechRecognizer` / Web Speech in v0.1.0, `whisper.cpp` adapter ships separately later.
+- **Playback**: queue, seek, speed, volume. Gapless on Android (Media3 ExoPlayer); on Apple/Desktop/Web the queue advances at item boundaries but no overlap. Crossfade is a v0.3 feature.
+- **Recording**: PCM/WAV on Android/Apple/Desktop. WASM uses `MediaRecorder` + `getUserMedia` and returns a blob URL. AAC/Opus where the platform encoder is natively available.
+- **Effects**: equalizer, reverb, soft-knee compressor, gain, fade. Pure-Kotlin DSP in `commonMain` for unit tests, with **real platform offload in v0.2**:
+  - Android via `android.media.audiofx` (Equalizer + PresetReverb + DynamicsProcessing limiter on API 28+ + LoudnessEnhancer).
+  - Apple via `AVAudioEngine` + `AVAudioUnitEQ` + `AVAudioUnitReverb` (file-source playback; URL streams await `MTAudioProcessingTap` in v0.3).
+  - Web via the Web Audio API (`MediaElementAudioSourceNode` → BiquadFilterNode chain → DynamicsCompressorNode → ConvolverNode reverb → GainNode).
+  - Desktop via the pure-Kotlin DSP processor inserted into the PCM read/write loop.
+- **Streaming**: HLS playlist parser in `commonMain`, ExoPlayer HLS/DASH on Android, HLS native on Apple, hls.js on WASM.
+- **Background**: Android `MediaSession` + lockscreen, iOS/macOS native `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`, `navigator.mediaSession` on WASM. Desktop JVM (Linux MPRIS / Windows SMTC / macOS NowPlaying via JNA) is a structural shell in v0.2; full method dispatch lands in v0.3. macOS users should target `macosArm64` natively for production NowPlaying coverage.
+- **Transcription**: pluggable `Transcriber` SPI. Native `SFSpeechRecognizer` / `SpeechRecognizer` / Web Speech in v0.2; `whisper.cpp` adapter ships as a separate `soundscape-transcription-whisper` artifact in v0.3 (native binary distribution).
 - **Compose UI**: `Waveform`, `Scrubber`, `PlayerControls`, `EqualizerView`, `LevelMeter`, `RecorderButton` driven by the player/recorder Flows.
 
 ## Platform support
@@ -23,19 +27,25 @@ The KMP/CMP audio space is a patchwork of half-finished solo libraries. Some do 
 |---|---|---|---|---|---|
 | `soundscape-core` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `soundscape-player` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `soundscape-recorder` | ✅ | ✅ | ✅ | ✅ | 🚧 |
-| `soundscape-effects` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `soundscape-streaming` | ✅ HLS+DASH | ✅ HLS | 🚧 | ✅ HLS | ✅ HLS |
-| `soundscape-background` | ✅ MediaSession | ✅ NowPlaying | ✅ NowPlaying | ✅ MPRIS / SMTC / Mac NowPlaying | ✅ MediaSession API |
-| `soundscape-transcription` | ✅ SpeechRecognizer | ✅ SFSpeechRecognizer | ✅ SFSpeechRecognizer | ❌ (use `-whisper`) | ✅ Web Speech (Chromium) |
+| `soundscape-recorder` | ✅ | ✅ | ✅ | ✅ | ✅ MediaRecorder |
+| `soundscape-effects` (offload) | ✅ audiofx | ✅ AVAudioEngine (file sources) | ✅ AVAudioEngine | ✅ pure-Kotlin DSP | ✅ Web Audio |
+| `soundscape-streaming` | ✅ HLS+DASH | ✅ HLS | 🚧 v0.3 | ✅ HLS | ✅ HLS |
+| `soundscape-background` | ✅ MediaSession | ✅ NowPlaying | ✅ NowPlaying | 🚧 v0.3 (use macosArm64 instead) | ✅ MediaSession API |
+| `soundscape-transcription` | ✅ SpeechRecognizer | ✅ SFSpeechRecognizer | ✅ SFSpeechRecognizer | 🚧 v0.3 via `-whisper` | ✅ Web Speech (Chromium) |
 | `soundscape-ui-compose` | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+Deferred to v0.3 (with explicit reasons documented in [CHANGELOG.md](CHANGELOG.md)):
+- Crossfade across every backend (Apple needs full AVAudioEngine adoption; the v0.2 bridge only handles single-file effects playback).
+- iOS URL-stream effects via `MTAudioProcessingTap` (the only iOS API that taps `AVQueuePlayer` audio).
+- Linux MPRIS / Windows SMTC / macOS NowPlaying-via-JVM (need Linux/Windows hardware + iterative JNA debugging).
+- `soundscape-transcription-whisper` and `soundscape-desktop-ffmpeg` (native binary distribution + packaging).
 
 ## Installation
 
 ```toml
 # gradle/libs.versions.toml
 [versions]
-soundscape = "0.1.0"
+soundscape = "0.2.0"
 
 [libraries]
 soundscape-bom = { module = "io.github.nadeemiqbal:soundscape-bom", version.ref = "soundscape" }
@@ -84,6 +94,7 @@ val recorder = Recorder.create()
 val session = recorder.start(RecordingConfig.preset(RecordingConfig.Quality.Voice, "/path/to/out.wav"))
 recorder.levels.collect { rms -> println("level=$rms") }
 val result = recorder.stop()
+// result.outputPath is a filesystem path on Android/Apple/Desktop, or a blob URL on WASM.
 ```
 
 ### Effects
@@ -93,13 +104,13 @@ val chain = EffectsChain()
     .equalizer(EffectsChain.FlatEq10Band.map { it.copy(gainDb = 3f) })
     .reverb(ReverbPreset.Hall, wetDryMix = 0.4f)
     .compressor(thresholdDb = -12f, ratio = 4f)
+    .gain(db = -3f)
 
-// Run the chain on a raw PCM buffer (pure-Kotlin DSP path):
-val processed = PureKotlinEffectsProcessor(sampleRate = 44_100f, chain = chain).process(samples)
-
-// Or attach to the player so the platform backend offloads it
-// (android.media.audiofx, AVAudioUnit*, Web Audio nodes):
 player.setEffectsChainHandle(chain)
+// Android: native audiofx attached to the ExoPlayer audio session.
+// Apple:   AVAudioEngine path activates for AudioSource.File items.
+// Web:     Web Audio graph wired between the audio element and destination.
+// Desktop: pure-Kotlin DSP inserted in the PCM pipeline.
 ```
 
 ### Background controls
@@ -123,10 +134,15 @@ class MyApp : Application() {
 }
 ```
 
+Add to your manifest if you use the Recorder:
+```xml
+<uses-permission android:name="android.permission.RECORD_AUDIO" />
+```
+
 ## Samples
 
-- `samples/unified/` is a single Compose Multiplatform app that runs on every target.
-- `samples/platforms/` ships separate native-idiomatic shells for Android, Desktop, Web, and iOS.
+- `samples/unified/` is a single Compose Multiplatform app that runs on every target with seven tabs covering every module (Player, Recorder, Effects, Streaming, Background, Transcribe, Visualizer).
+- `samples/platforms/` ships separate native-idiomatic shells for Android, Desktop, Web, and iOS that demonstrate the platform-only OS integrations (MediaSession on Android, NowPlaying on iOS/macOS, etc).
 
 Run the desktop sample:
 
@@ -143,15 +159,16 @@ ui-compose -> player, recorder, effects -+
 background -> player --------------------+
 streaming  -> player --------------------+-> core
 transcription --------------------------+
+player     -> effects (for backend offload bridges) ----+
 ```
 
 Flow-driven throughout. `StateFlow` for state, `Flow` for streams (position, levels, transcripts), sealed `SoundscapeException` for errors. Transport methods (`play`, `pause`, `seekTo`, `setQueue`, `skip*`) are non-suspend so WASM can call them inside the same JS turn as the user gesture; everything else that does real I/O (`Recorder.start`, `Transcriber.transcribe`) remains `suspend`.
 
 ## Roadmap
 
-- **v0.1.x**: full Linux MPRIS / Windows SMTC / macOS NowPlaying-via-JVM wire-up, iOS DASH research, Desktop AAC/ALAC via opt-in `soundscape-desktop-ffmpeg`.
-- **v0.2**: `soundscape-transcription-whisper` (whisper.cpp adapter for Desktop), lower-latency Android engine (AAudio), Web Audio AudioWorklet-based custom DSP.
-- **v0.3**: adaptive bitrate hooks, Cast/AirPlay routing helpers.
+- **v0.2** (this release): real effects offload on all four backends, WASM recording via MediaRecorder, honest docs.
+- **v0.3**: crossfade across every backend, iOS URL-stream effects via `MTAudioProcessingTap`, Desktop OS controls (Linux MPRIS / Windows SMTC / macOS NowPlaying-via-JVM), `soundscape-transcription-whisper` (whisper.cpp via JNI), `soundscape-desktop-ffmpeg` (AAC/ALAC on Desktop), lower-latency Android engine (AAudio).
+- **v0.4**: adaptive bitrate hooks, Cast/AirPlay routing helpers.
 
 ## Contributing
 
