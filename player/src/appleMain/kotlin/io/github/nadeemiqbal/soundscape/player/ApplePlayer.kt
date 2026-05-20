@@ -3,6 +3,8 @@ package io.github.nadeemiqbal.soundscape.player
 import io.github.nadeemiqbal.soundscape.core.AudioSource
 import io.github.nadeemiqbal.soundscape.core.PlaybackState
 import io.github.nadeemiqbal.soundscape.core.SoundscapeException
+import io.github.nadeemiqbal.soundscape.effects.AppleEffectsBridge
+import io.github.nadeemiqbal.soundscape.effects.EffectsChain
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -158,12 +160,48 @@ internal class ApplePlayer(
         // AVQueuePlayer doesn't natively crossfade.
     }
 
+    private var effectsBridge: AppleEffectsBridge? = null
+    private var effectsActive: Boolean = false
+
     override fun setEffectsChainHandle(handle: Any?) {
-        // Effects routing requires AVAudioEngine path; left as a hook for :effects bridge.
+        val chain = handle as? EffectsChain
+        if (chain == null || chain.items.isEmpty()) {
+            // Tearing down: stop the bridge engine and let AVQueuePlayer resume normal duties.
+            effectsBridge?.release()
+            effectsBridge = null
+            effectsActive = false
+            return
+        }
+        val current = queue.current ?: return
+        val filePath = (current.source as? AudioSource.File)?.path ?: run {
+            // URL/Stream sources can't be routed through AVAudioUnit without MTAudioProcessingTap.
+            // Defer to v0.3 - keep AVQueuePlayer playback as-is.
+            println(
+                "[soundscape] iOS effects offload only supports AudioSource.File in v0.2. " +
+                    "URL streams continue without effects; v0.3 will add MTAudioProcessingTap routing.",
+            )
+            return
+        }
+        // For File sources: pause AVQueuePlayer and play through the AVAudioEngine bridge.
+        player.pause()
+        val bridge = effectsBridge ?: AppleEffectsBridge().also { effectsBridge = it }
+        bridge.apply(chain)
+        bridge.playFileFromPath(filePath)?.let { error ->
+            println("[soundscape] AppleEffectsBridge.playFileFromPath failed: ${error.localizedDescription}")
+            // Fallback: drop the bridge so the user can retry once the file is ready.
+            bridge.release()
+            effectsBridge = null
+            effectsActive = false
+            return
+        }
+        effectsActive = true
+        _state.value = PlaybackState.Playing
     }
 
     override fun close() {
         player.pause()
+        effectsBridge?.release()
+        effectsBridge = null
         scope.cancel()
     }
 
