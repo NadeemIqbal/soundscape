@@ -2,6 +2,8 @@ package io.github.nadeemiqbal.soundscape.player
 
 import io.github.nadeemiqbal.soundscape.core.AudioSource
 import io.github.nadeemiqbal.soundscape.core.PlaybackState
+import io.github.nadeemiqbal.soundscape.effects.EffectsChain
+import io.github.nadeemiqbal.soundscape.effects.WebEffectsBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -104,9 +106,23 @@ internal class WasmPlayer(private val config: PlayerConfig) : SoundscapePlayer {
     }
 
     override fun setCrossfade(duration: Duration) {}
-    override fun setEffectsChainHandle(handle: Any?) {}
+
+    private var effectsBridge: WebEffectsBridge? = null
+
+    override fun setEffectsChainHandle(handle: Any?) {
+        val chain = handle as? EffectsChain
+        if (chain == null || chain.items.isEmpty()) {
+            effectsBridge?.release()
+            effectsBridge = null
+            return
+        }
+        val bridge = effectsBridge ?: WebEffectsBridge(instanceId).also { effectsBridge = it }
+        bridge.apply(chain)
+    }
 
     override fun close() {
+        effectsBridge?.release()
+        effectsBridge = null
         disposeAudio(instanceId)
         scope.cancel()
     }
