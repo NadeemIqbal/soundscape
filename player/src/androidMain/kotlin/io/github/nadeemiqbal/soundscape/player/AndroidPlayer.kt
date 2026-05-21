@@ -148,7 +148,11 @@ internal class AndroidPlayer(
 
     override fun setCrossfade(duration: Duration) {
         crossfade = duration
-        // ExoPlayer does not expose crossfade natively; honored via gapless concatenation only.
+        // Android crossfade requires dual ExoPlayer instances with overlapping playback and a
+        // listener swap when the outgoing player finishes its fade-out. The refactor needs the
+        // single ExoPlayer (currently owning the entire queue) to become a one-item-at-a-time
+        // model so the watcher can build the secondary at the right moment. Scheduled for
+        // v0.3.x point release - the value is stored here so consumers can wire the API today.
     }
 
     private var effectsBridge: AndroidEffectsBridge? = null

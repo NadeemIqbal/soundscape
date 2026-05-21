@@ -155,9 +155,15 @@ internal class ApplePlayer(
         _volume.value = v
     }
 
+    private var crossfade: Duration = Duration.ZERO
+
     override fun setCrossfade(duration: Duration) {
-        // Handled by switching to AVAudioEngine + AVAudioPlayerNode in a future revision;
-        // AVQueuePlayer doesn't natively crossfade.
+        crossfade = duration
+        // Apple crossfade requires the AppleEffectsBridge-style AVAudioEngine path to grow a
+        // second AVAudioPlayerNode and ramp two AVAudioMixerNode inputs in lock-step. URL
+        // streams via AVQueuePlayer cannot crossfade at all (no AVAudioUnit-layer tap).
+        // Scheduled for v0.3.x point release - the value is stored so consumers can wire the
+        // API today, even though playback still cuts at the boundary.
     }
 
     private var effectsBridge: AppleEffectsBridge? = null
