@@ -105,7 +105,50 @@ internal class WasmPlayer(private val config: PlayerConfig) : SoundscapePlayer {
         _volume.value = v
     }
 
-    override fun setCrossfade(duration: Duration) {}
+    // WASM is single-threaded, no @Volatile needed.
+    private var crossfadeMs: Long = 0L
+    private var crossfadeFiredForUrl: String = ""
+    private var crossfadeWatcherJob: kotlinx.coroutines.Job? = null
+
+    override fun setCrossfade(duration: Duration) {
+        crossfadeMs = duration.inWholeMilliseconds.coerceAtLeast(0L)
+        if (crossfadeMs > 0L && crossfadeWatcherJob == null) {
+            crossfadeWatcherJob = scope.launch {
+                // Watches the active audio element's position vs duration; when within the
+                // crossfade window AND a next item exists, kicks off a parallel audio element
+                // for the next track with a Web Audio gain ramp. The OS browser mixer handles
+                // the simultaneous output of both elements.
+                while (true) {
+                    val pos = getCurrentTime(instanceId)
+                    val dur = getAudioDuration(instanceId)
+                    val currentItem = queue.current
+                    val nextItem = queue.nextItem
+                    if (crossfadeMs > 0L && dur > 0.0 && nextItem != null && currentItem != null) {
+                        val remainingSec = dur - pos
+                        val windowSec = crossfadeMs / 1000.0
+                        if (remainingSec in 0.05..windowSec && crossfadeFiredForUrl != currentItem.id) {
+                            crossfadeFiredForUrl = currentItem.id
+                            val nextUrl = when (val s = nextItem.source) {
+                                is AudioSource.Url -> s.url
+                                is AudioSource.File -> s.path
+                                else -> ""
+                            }
+                            if (nextUrl.isNotEmpty()) {
+                                webCrossfadeKickoff(instanceId, nextUrl, windowSec)
+                                // The kickoff scripts in JS take over moving `_currentItem` once the
+                                // outgoing element ends. We update Kotlin-side bookkeeping eagerly so
+                                // the natural-end auto-advance doesn't double-skip.
+                                queue.next()
+                                _currentItem.value = nextItem
+                                _duration.value = nextItem.metadata.durationMs?.milliseconds
+                            }
+                        }
+                    }
+                    delay(100)
+                }
+            }
+        }
+    }
 
     private var effectsBridge: WebEffectsBridge? = null
 
@@ -177,6 +220,86 @@ private fun setPlaybackRate(id: Int, rate: Double): Unit =
 
 private fun setAudioVolume(id: Int, v: Double): Unit =
     js("{ var el = globalThis.__soundscape_audio_registry.map[id]; if (el) el.volume = v; }")
+
+private fun webCrossfadeKickoff(primaryId: Int, nextUrl: String, windowSec: Double): Unit =
+    js(
+        """{
+            var reg = globalThis.__soundscape_audio_registry;
+            if (!reg) return;
+            var primary = reg.map[primaryId];
+            if (!primary) return;
+            var ctx = globalThis.__soundscape_audio_ctx || (globalThis.__soundscape_audio_ctx = new (window.AudioContext || window.webkitAudioContext)());
+            globalThis.__soundscape_xfade = globalThis.__soundscape_xfade || {};
+            // Outgoing: route via a GainNode and ramp down over the window.
+            var prevXfade = globalThis.__soundscape_xfade[primaryId];
+            if (prevXfade && prevXfade.outgoing) { try { prevXfade.outgoing.disconnect(); } catch (e) {} }
+            var outgoingSrc;
+            try {
+                outgoingSrc = ctx.createMediaElementSource(primary);
+            } catch (e) {
+                // Already routed (e.g. effects bridge active). Skip the gain ramp; the natural
+                // end will switch tracks anyway.
+                outgoingSrc = null;
+            }
+            var outgoingGain = ctx.createGain();
+            var now = ctx.currentTime;
+            outgoingGain.gain.setValueAtTime(1.0, now);
+            outgoingGain.gain.linearRampToValueAtTime(0.0001, now + windowSec);
+            if (outgoingSrc) {
+                outgoingSrc.connect(outgoingGain);
+                outgoingGain.connect(ctx.destination);
+            } else {
+                // Fall back to the audio element's own .volume property.
+                var step = 16;
+                var stepMs = (windowSec * 1000) / step;
+                for (var i = 1; i <= step; i++) {
+                    (function(idx) {
+                        setTimeout(function() {
+                            primary.volume = Math.max(0, 1 - (idx / step));
+                        }, idx * stepMs);
+                    })(i);
+                }
+            }
+
+            // Incoming: fresh audio element with its own GainNode, ramping up.
+            var incoming = new Audio();
+            incoming.src = nextUrl;
+            incoming.preload = 'auto';
+            incoming.load();
+            incoming.volume = 1.0;
+            var incomingGain = ctx.createGain();
+            incomingGain.gain.setValueAtTime(0.0001, now);
+            incomingGain.gain.linearRampToValueAtTime(1.0, now + windowSec);
+            try {
+                var incomingSrc = ctx.createMediaElementSource(incoming);
+                incomingSrc.connect(incomingGain);
+                incomingGain.connect(ctx.destination);
+            } catch (e) {
+                // Source already taken (shouldn't happen for a new Audio). Fall back to element volume.
+                incoming.volume = 0;
+                var step2 = 16;
+                var stepMs2 = (windowSec * 1000) / step2;
+                for (var i = 1; i <= step2; i++) {
+                    (function(idx) {
+                        setTimeout(function() {
+                            incoming.volume = Math.min(1, idx / step2);
+                        }, idx * stepMs2);
+                    })(i);
+                }
+            }
+            var p = incoming.play();
+            if (p && p.catch) p.catch(function() {});
+            globalThis.__soundscape_xfade[primaryId] = { outgoing: outgoingGain, incoming: incoming, incomingGain: incomingGain };
+
+            // When outgoing finishes naturally, replace the primary element pointer so subsequent
+            // controls target the incoming track.
+            primary.addEventListener('ended', function onEnd() {
+                primary.removeEventListener('ended', onEnd);
+                try { primary.pause(); } catch (e) {}
+                reg.map[primaryId] = incoming;
+            }, { once: true });
+        }""",
+    )
 
 private fun disposeAudio(id: Int): Unit =
     js(
