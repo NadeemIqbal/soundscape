@@ -15,6 +15,9 @@ jflac = "1.5.2"
 concentus = "1.0.2"
 jna = "5.15.0"
 dbusJava = "5.1.0"
+whisperJni = "1.7.1"
+javacv = "1.5.10"
+ffmpegPlatform = "6.1.1-1.5.10"
 
 minSdk = "24"
 compileSdk = "36"
@@ -46,6 +49,14 @@ jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 dbus-java = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "dbusJava" }
 dbus-java-transport = { module = "com.github.hypfvieh:dbus-java-transport-native-unixsocket", version.ref = "dbusJava" }
+
+# Transcription
+whisperJni = { module = "io.github.givimad:whisper-jni", version.ref = "whisperJni" }
+
+# Desktop AAC/ALAC decoding via bundled FFmpeg natives (GPL flavour for codec coverage)
+javacv-platform = { module = "org.bytedeco:javacv-platform", version.ref = "javacv" }
+javacv = { module = "org.bytedeco:javacv", version.ref = "javacv" }
+ffmpeg-platform-gpl = { module = "org.bytedeco:ffmpeg-platform-gpl", version.ref = "ffmpegPlatform" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

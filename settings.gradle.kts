@@ -34,6 +34,8 @@ include(":effects")
 include(":streaming")
 include(":background")
 include(":transcription")
+include(":transcription-whisper")
+include(":desktop-ffmpeg")
 include(":ui-compose")
 include(":bom")
 
