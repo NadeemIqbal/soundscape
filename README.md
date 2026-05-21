@@ -34,18 +34,25 @@ The KMP/CMP audio space is a patchwork of half-finished solo libraries. Some do 
 | `soundscape-transcription` | ✅ SpeechRecognizer | ✅ SFSpeechRecognizer | ✅ SFSpeechRecognizer | 🚧 v0.3 via `-whisper` | ✅ Web Speech (Chromium) |
 | `soundscape-ui-compose` | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-Deferred to v0.3 (with explicit reasons documented in [CHANGELOG.md](CHANGELOG.md)):
-- Crossfade across every backend (Apple needs full AVAudioEngine adoption; the v0.2 bridge only handles single-file effects playback).
-- iOS URL-stream effects via `MTAudioProcessingTap` (the only iOS API that taps `AVQueuePlayer` audio).
-- Linux MPRIS / Windows SMTC / macOS NowPlaying-via-JVM (need Linux/Windows hardware + iterative JNA debugging).
-- `soundscape-transcription-whisper` and `soundscape-desktop-ffmpeg` (native binary distribution + packaging).
+In v0.3:
+- ✅ Desktop crossfade (dual SourceDataLine with overlap)
+- ✅ Web crossfade (Web Audio gain ramping between two HTMLAudioElements)
+- ✅ `soundscape-transcription-whisper` (whisper.cpp via whisper-jni, Desktop JVM)
+- ✅ `soundscape-desktop-ffmpeg` (AAC/ALAC/Opus/etc on Desktop via JavaCV's GPL FFmpeg bundle - **GPL license applies**)
+- ✅ Linux MPRIS backend (UNTESTED - written against the spec + dbus-java docs, please report issues)
+
+Deferred to v0.3.x point release ([CHANGELOG.md](CHANGELOG.md) has the rationale):
+- Apple + Android crossfade (need AVAudioEngine unification on iOS and dual-ExoPlayer refactor on Android).
+- iOS URL-stream effects via `MTAudioProcessingTap` (design doc captured; needs MediaToolbox cinterop work).
+- Windows SMTC + Mac NowPlaying-via-JVM (need native helpers we can't ship overnight).
+- AAudio low-latency Android engine.
 
 ## Installation
 
 ```toml
 # gradle/libs.versions.toml
 [versions]
-soundscape = "0.2.0"
+soundscape = "0.3.0"
 
 [libraries]
 soundscape-bom = { module = "io.github.nadeemiqbal:soundscape-bom", version.ref = "soundscape" }

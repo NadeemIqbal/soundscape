@@ -7,7 +7,7 @@ val libVersion: String =
     (System.getenv("RELEASE_VERSION") ?: findProperty("version") as String?)
         ?.removePrefix("v")
         ?.takeUnless { it.isBlank() || it == "unspecified" }
-        ?: "0.2.0-SNAPSHOT"
+        ?: "0.3.0-SNAPSHOT"
 
 group = "io.github.nadeemiqbal"
 version = libVersion
@@ -26,6 +26,8 @@ dependencies {
         api("io.github.nadeemiqbal:soundscape-background:$libVersion")
         api("io.github.nadeemiqbal:soundscape-transcription:$libVersion")
         api("io.github.nadeemiqbal:soundscape-ui-compose:$libVersion")
+        api("io.github.nadeemiqbal:soundscape-transcription-whisper:$libVersion")
+        api("io.github.nadeemiqbal:soundscape-desktop-ffmpeg:$libVersion")
     }
 }
 

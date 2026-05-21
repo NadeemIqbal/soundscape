@@ -5,7 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] - v0.2.0-SNAPSHOT
+## [Unreleased] - v0.3.0-SNAPSHOT
+
+### Added
+- **Desktop crossfade** via dual `SourceDataLine` instances - the playback loop watches `_positionMs` against the current item's duration and, when remaining time enters the crossfade window, (a) ramps its own line down via `applyLinearVolumeToLine`, (b) fires a fire-and-forget overlay session for the next item that opens a fresh `SourceDataLine` and ramps itself up over the same window. The OS audio mixer handles summing the two lines.
+- **Web crossfade** via dual `HTMLAudioElement` + Web Audio gain ramping - a watcher coroutine triggers `webCrossfadeKickoff` when remaining time hits the window, wraps the outgoing element in a `GainNode` with `linearRampToValueAtTime(0)`, creates a fresh `Audio` for the next track routed through its own `GainNode` ramping up to 1, and re-points the audio registry slot when the outgoing element ends so subsequent controls target the new track.
+- **`soundscape-transcription-whisper`** - Desktop JVM module that implements the `Transcriber` SPI via `io.github.givimad:whisper-jni 1.7.1` (bundled native libs for macOS arm64/x86_64, Linux x86_64, Windows x86_64). Consumers point it at a GGUF model file downloaded from huggingface.co/ggerganov/whisper.cpp.
+- **`soundscape-desktop-ffmpeg`** - Desktop JVM module that wraps JavaCV's `FFmpegFrameGrabber` (with bundled GPL FFmpeg natives via `org.bytedeco:ffmpeg-platform-gpl:6.1.1-1.5.10`) to decode AAC, ALAC, M4A, Opus, AC3, FLAC, MP3, etc. on Desktop where JavaSound's built-in SPIs do not cover them. Also provides `decodeToWhisperWav` for piping arbitrary inputs into the whisper transcriber. **LICENSE NOTICE**: pulls GPL-licensed FFmpeg binaries; commercial consumers must comply with the GPL or substitute their own LGPL FFmpeg build.
+- **Linux MPRIS backend** - `MprisBackend` registers `org.mpris.MediaPlayer2.soundscape` on the D-Bus session bus and implements the full MPRIS 2 spec method matrix (Play / Pause / PlayPause / Next / Previous / Stop / Seek / SetPosition) plus the Properties interface (`PlaybackStatus`, `Metadata`, `CanGo*`, `Position`, etc.). **UNTESTED** - written against the MPRIS spec + dbus-java 5.x docs but not verified on a real Linux session bus; first-run bugs expected. See the commit log for the validation checklist.
+
+### Deferred to v0.3.x point release (with reasons)
+- **Apple crossfade** - needs the existing `AppleEffectsBridge` AVAudioEngine path to grow a second `AVAudioPlayerNode` and ramp two `AVAudioMixerNode` inputs via `DispatchSourceTimer`-driven gain automation. URL streams via AVQueuePlayer cannot crossfade at all without `MTAudioProcessingTap`.
+- **Android crossfade** - the single ExoPlayer (currently owning the entire queue) needs to switch to single-item-at-a-time mode plus a dual-instance pattern with `Player.Listener` re-attachment after the gain-ramped overlap.
+- **iOS URL-stream effects via `MTAudioProcessingTap`** - design doc shipped at `player/src/iosMain/.../IosUrlStreamEffectsTapDesign.kt` capturing the cinterop bridge, the five C callbacks with realtime-thread constraints, the `AVMutableAudioMix` installation path, and the v0.3.x acceptance criteria. Workaround for today: download-then-play through `AppleEffectsBridge`.
+- **Windows SMTC + macOS NowPlaying-via-JVM** - still structural shells. SMTC needs a native WinRT-projection helper DLL; Mac NowPlaying-via-JVM needs JNA + ObjC-runtime bridging that's iterative to debug. The Apple-native macosArm64 target already has full coverage via `appleMain`.
+- **AAudio low-latency Android engine** - design pending; needs a parallel player implementation that bypasses ExoPlayer for raw PCM use cases. Most consumers don't need it.
+
+## [0.2.0-SNAPSHOT]
 
 ### Added
 - **Effects offload on every backend** - `player.setEffectsChainHandle(chain)` now actually wires the EffectsChain into the platform audio path:
