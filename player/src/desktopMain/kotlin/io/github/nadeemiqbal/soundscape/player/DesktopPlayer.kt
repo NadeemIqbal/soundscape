@@ -134,8 +134,10 @@ internal class DesktopPlayer(private val config: PlayerConfig) : SoundscapePlaye
         }
     }
 
+    @Volatile private var crossfadeMs: Long = 0L
+
     override fun setCrossfade(duration: Duration) {
-        // Implemented in a future revision via overlapping SourceDataLines.
+        crossfadeMs = duration.inWholeMilliseconds.coerceAtLeast(0L)
     }
 
     @Volatile private var pendingChain: EffectsChain? = null
@@ -151,19 +153,30 @@ internal class DesktopPlayer(private val config: PlayerConfig) : SoundscapePlaye
         scope.cancel()
     }
 
-    private fun startStreaming(item: MediaItem, skipMs: Long = 0L) {
-        val sessionId = generation.incrementAndGet()
-        // Synchronously tear down whatever is currently playing so its line stops emitting
-        // audio before we open a new line. Without this you get overlapping output.
-        teardown(activeSession.getAndSet(null))
+    private fun startStreaming(
+        item: MediaItem,
+        skipMs: Long = 0L,
+        fadeInMs: Long = 0L,
+        isCrossfadeOverlay: Boolean = false,
+    ) {
+        // The crossfade overlay coroutine is fire-and-forget on top of an existing playback;
+        // it must NOT increment the generation counter (which would abort the outgoing session)
+        // and it must NOT take ownership of activeSession (the outgoing session still owns it).
+        val sessionId = if (isCrossfadeOverlay) generation.get() else generation.incrementAndGet()
+        if (!isCrossfadeOverlay) {
+            teardown(activeSession.getAndSet(null))
+        }
         paused = false
-        _state.value = PlaybackState.Buffering
+        if (!isCrossfadeOverlay) _state.value = PlaybackState.Buffering
+        val itemDurationMs = item.metadata.durationMs ?: -1L
+        val crossfadeWindowMs = crossfadeMs
+        val triggeringSession = sessionId
         val job = scope.launch {
             try {
-                if (sessionId != generation.get()) return@launch
+                if (!isCrossfadeOverlay && sessionId != generation.get()) return@launch
                 val raw = openStream(item)
                 val decoded = AudioSystem.getAudioInputStream(targetFormat(raw.format), raw)
-                if (sessionId != generation.get()) {
+                if (!isCrossfadeOverlay && sessionId != generation.get()) {
                     runCatching { decoded.close() }
                     runCatching { raw.close() }
                     return@launch
@@ -171,25 +184,29 @@ internal class DesktopPlayer(private val config: PlayerConfig) : SoundscapePlaye
                 val fmt = decoded.format
                 val line = AudioSystem.getSourceDataLine(fmt).also { l ->
                     l.open(fmt)
-                    applyVolume(l, _volume.value)
+                    // Crossfade overlays start silent and ramp up.
+                    applyLinearVolumeToLine(l, if (fadeInMs > 0) 0f else _volume.value)
                     l.start()
                 }
                 val session = PlaybackSession(sessionId, line, decoded, raw)
-                if (!activeSession.compareAndSet(null, session)) {
-                    // Another startStreaming raced ahead; abandon this one.
-                    session.close()
-                    return@launch
+                if (!isCrossfadeOverlay) {
+                    if (!activeSession.compareAndSet(null, session)) {
+                        session.close()
+                        return@launch
+                    }
                 }
                 _state.value = PlaybackState.Playing
                 val bufferSize = 4_096
                 val buffer = ByteArray(bufferSize)
                 val bytesPerMs = (fmt.frameSize * fmt.frameRate / 1000).toLong().coerceAtLeast(1)
                 if (skipMs > 0) skipBytes(decoded, skipMs * bytesPerMs)
-                _positionMs.value = skipMs
+                if (!isCrossfadeOverlay) _positionMs.value = skipMs
                 val sampleRate = fmt.sampleRate
                 var processor: PureKotlinEffectsProcessor? = null
                 var processorChainRev: Long = -1L
-                while (sessionId == generation.get()) {
+                var localPositionMs: Long = skipMs
+                var crossfadeFiredForOverlay: Boolean = false
+                while (isCrossfadeOverlay || sessionId == generation.get()) {
                     if (paused) {
                         delay(20)
                         continue
@@ -197,33 +214,72 @@ internal class DesktopPlayer(private val config: PlayerConfig) : SoundscapePlaye
                     val read = decoded.read(buffer, 0, bufferSize)
                     if (read <= 0) break
 
-                    // Rebuild the DSP processor when setEffectsChainHandle bumps the revision.
                     if (processorChainRev != processorRevision) {
                         processor = pendingChain?.let { PureKotlinEffectsProcessor(sampleRate, it) }
                         processorChainRev = processorRevision
                     }
-
                     val current = processor
                     if (current != null) {
-                        // PCM_SIGNED 16-bit little-endian per targetFormat(). Convert to Float in
-                        // -1..1, process through the soundscape DSP chain, convert back. The
-                        // effects module clamps output to -1..1 so we don't need extra clipping.
                         val samples = pcm16LeToFloats(buffer, read)
                         val processed = current.process(samples)
                         floatsToPcm16Le(processed, buffer, read)
                     }
 
                     line.write(buffer, 0, read)
-                    _positionMs.value += (read / bytesPerMs)
+                    localPositionMs += (read / bytesPerMs)
+                    if (!isCrossfadeOverlay) _positionMs.value = localPositionMs
+
+                    // Crossfade fade-in for an overlay session.
+                    if (fadeInMs > 0 && localPositionMs <= fadeInMs) {
+                        val gain = (localPositionMs.toFloat() / fadeInMs).coerceIn(0f, 1f)
+                        applyLinearVolumeToLine(line, gain * _volume.value)
+                    } else if (fadeInMs > 0 && localPositionMs > fadeInMs) {
+                        applyLinearVolumeToLine(line, _volume.value)
+                    }
+
+                    // Outgoing session: when remaining time enters the crossfade window,
+                    // (a) fade ourselves out, (b) fire the overlay for the next track exactly once.
+                    if (!isCrossfadeOverlay && crossfadeWindowMs > 0L && itemDurationMs > 0L) {
+                        val remaining = itemDurationMs - localPositionMs
+                        if (remaining in 1..crossfadeWindowMs) {
+                            val fadeOutGain = (remaining.toFloat() / crossfadeWindowMs).coerceIn(0f, 1f)
+                            applyLinearVolumeToLine(line, fadeOutGain * _volume.value)
+                            if (!crossfadeFiredForOverlay) {
+                                crossfadeFiredForOverlay = true
+                                val next = queue.nextItem
+                                if (next != null) {
+                                    // Advance the queue eagerly so the next iteration won't try to
+                                    // skip again when the outgoing track ends.
+                                    queue.next()
+                                    _currentItem.value = next
+                                    _duration.value = next.metadata.durationMs?.milliseconds
+                                    scope.launch {
+                                        startStreaming(
+                                            item = next,
+                                            skipMs = 0L,
+                                            fadeInMs = crossfadeWindowMs,
+                                            isCrossfadeOverlay = true,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                if (sessionId == generation.get()) {
+                if (!isCrossfadeOverlay && sessionId == generation.get()) {
                     line.drain()
                 }
                 session.close()
-                activeSession.compareAndSet(session, null)
-                if (sessionId == generation.get()) {
-                    _state.value = PlaybackState.Ended
-                    if (queue.hasNext) skipToNext()
+                if (!isCrossfadeOverlay) {
+                    activeSession.compareAndSet(session, null)
+                    if (sessionId == generation.get()) {
+                        _state.value = if (crossfadeFiredForOverlay) PlaybackState.Playing else PlaybackState.Ended
+                        if (!crossfadeFiredForOverlay && queue.hasNext) skipToNext()
+                    }
+                } else {
+                    // Overlay completes naturally - promote ourselves to the active session so
+                    // subsequent skip/seek operations target this track.
+                    activeSession.set(session)
                 }
             } catch (t: Throwable) {
                 _state.value = PlaybackState.Error(
@@ -231,7 +287,9 @@ internal class DesktopPlayer(private val config: PlayerConfig) : SoundscapePlaye
                 )
             }
         }
-        activeSession.get()?.let { it.job = job }
+        if (!isCrossfadeOverlay) {
+            activeSession.get()?.let { it.job = job }
+        }
     }
 
     private fun stopPlayback() {

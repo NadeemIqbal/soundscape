@@ -12,6 +12,8 @@ public class PlayerQueue {
     public val currentIndex: StateFlow<Int> = _currentIndex.asStateFlow()
 
     public val current: MediaItem? get() = _items.value.getOrNull(_currentIndex.value)
+    public val nextItem: MediaItem? get() = _items.value.getOrNull(_currentIndex.value + 1)
+    public val prevItem: MediaItem? get() = _items.value.getOrNull(_currentIndex.value - 1)
     public val hasNext: Boolean get() = _currentIndex.value < _items.value.lastIndex
     public val hasPrev: Boolean get() = _currentIndex.value > 0
 
