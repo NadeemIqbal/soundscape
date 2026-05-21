@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - v0.4.0-SNAPSHOT
+
+### Added
+- **Adaptive-bitrate hooks** - new `AdaptiveBitrateController` SPI in `:streaming/commonMain` with platform actuals:
+  - Android: `AndroidAdaptiveBitrateController` bound to ExoPlayer's `DefaultTrackSelector`. `setMaxBitrateBps` reconfigures the track-selector cap; `selectVariant` installs a `TrackSelectionOverride`; switches emit via `Player.Listener.onTracksChanged` with `BandwidthIncreased`/`BandwidthDecreased`/`InitialSelection`/`ManualSelection` reasons inferred from variant bitrate deltas.
+  - Apple: `AppleAdaptiveBitrateController` sets `AVPlayerItem.preferredPeakBitRate`. Programmatic variant selection is no-op (iOS HLS engine picks internally; cap the bitrate just above the target instead).
+  - Web: `WebAdaptiveBitrateController` drives `hls.js` via a `globalThis.soundscapeHlsInstance` hook (`hls.autoLevelCapping` for max, `hls.currentLevel` for pin). **UNTESTED** against hls.js v1.5.
+- **Audio route controllers** in `:background` - new `RouteController` interface that observes available routes and presents the platform's native picker:
+  - Apple (`AppleRouteController`): documents `AVRoutePickerView` UIKitView embed pattern. Programmatic selection is intentionally unsupported (Apple doesn't expose it). **UNTESTED** end-to-end.
+  - Android (`AndroidRouteController`): **BLIND STUB** - returns the local speaker as the only route. Real integration needs `play-services-cast-framework` + a Cast App ID + `androidx.mediarouter`; v0.4.x point release will ship that wiring.
+  - Web (`WebRouteController`): calls `HTMLMediaElement.remote.prompt()` for Chrome's Remote Playback API. **UNTESTED**.
+  - Desktop (`DesktopRouteController`): documents that desktop OS sound settings own routing. Future v0.4.x: enumerate `javax.sound.sampled.AudioSystem.getMixerInfo()`.
+
+### Deferred to v0.4.x point release
+- Android Cast integration (needs Cast App ID + real Cast device).
+- iOS `AVRoutePickerView` Compose host (UIKitView wiring) - documented but not shipped.
+- Web Cast SDK integration (Chromecast Web Sender SDK).
+- AAudio Android low-latency engine (carried over from v0.3 roadmap).
+
 ## [Unreleased] - v0.3.0-SNAPSHOT
 
 ### Added
