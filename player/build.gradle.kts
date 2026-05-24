@@ -85,6 +85,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    // media3 ships @UnstableApi liberally and the Kotlin @OptIn(UnstableApi::class)
+    // form is already applied at every call site. Android lint's separate
+    // UnsafeOptInUsageError check doesn't recognize Kotlin's @OptIn.
+    lint {
+        disable += "UnsafeOptInUsageError"
+    }
 }
 
 tasks.matching { it.name == "wasmJsBrowserTest" || it.name == "wasmJsNodeTest" }

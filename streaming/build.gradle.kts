@@ -59,6 +59,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    lint {
+        disable += "UnsafeOptInUsageError"
+    }
 }
 
 tasks.matching { it.name == "wasmJsBrowserTest" || it.name == "wasmJsNodeTest" }
