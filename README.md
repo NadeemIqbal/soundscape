@@ -52,7 +52,7 @@ Deferred to v0.3.x point release ([CHANGELOG.md](CHANGELOG.md) has the rationale
 ```toml
 # gradle/libs.versions.toml
 [versions]
-soundscape = "0.1.0"
+soundscape = "0.4.0"
 
 [libraries]
 soundscape-bom = { module = "io.github.nadeemiqbal:soundscape-bom", version.ref = "soundscape" }

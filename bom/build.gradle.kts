@@ -7,7 +7,7 @@ val libVersion: String =
     (System.getenv("RELEASE_VERSION") ?: findProperty("version") as String?)
         ?.removePrefix("v")
         ?.takeUnless { it.isBlank() || it == "unspecified" }
-        ?: "0.4.0-SNAPSHOT"
+        ?: "0.4.0"
 
 group = "io.github.nadeemiqbal"
 version = libVersion
